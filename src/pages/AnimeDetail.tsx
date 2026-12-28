@@ -1,40 +1,71 @@
-import { useState } from 'react'
-import { useParams, Link } from 'react-router-dom'
+import { useState, useRef, useEffect } from 'react'
+import { useParams, Link, useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { motion } from 'framer-motion'
 import {
-  Calendar, Tv2, Clock, Users, Heart, ChevronLeft,
-  Play, Plus, Check, ExternalLink, BookOpen,
+  Calendar,
+  Tv2,
+  Clock,
+  Users,
+  Heart,
+  ChevronLeft,
+  Play,
+  Plus,
+  Check,
+  ExternalLink,
+  BookOpen,
 } from 'lucide-react'
 import { getAnimeById } from '@/lib/anilist'
 import { useListStore } from '@/store/listStore'
-import { useAnimeTitle } from '@/hooks/useAnimeTitle'
+import { Failure } from '@/components/Feedback'
+import { ApiError, imageSrc } from '@/lib/client'
+import { useMedia, useAnimeTitle } from '@/hooks/useAnimeTitle'
 import { useT } from '@/hooks/useT'
 import { ScoreBadge } from '@/components/ui/ScoreBadge'
 import type { WatchStatus } from '@/types/anime'
 
+function RelatedTitle({ anime }: { anime: import('@/types/anime').AnimeRelation }) {
+  return <>{useAnimeTitle(anime)}</>
+}
 export default function AnimeDetail() {
+  const navigate = useNavigate()
   const { id } = useParams<{ id: string }>()
   const [statusOpen, setStatusOpen] = useState(false)
+  const menu = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!statusOpen) return
+    function outside(e: PointerEvent) {
+      if (!menu.current?.contains(e.target as Node)) setStatusOpen(false)
+    }
+    function escape(e: KeyboardEvent) {
+      if (e.key === 'Escape') setStatusOpen(false)
+    }
+    document.addEventListener('pointerdown', outside)
+    document.addEventListener('keydown', escape)
+    return () => {
+      document.removeEventListener('pointerdown', outside)
+      document.removeEventListener('keydown', escape)
+    }
+  }, [statusOpen])
   const { getEntry, addToList, updateEntry, removeFromList } = useListStore()
   const t = useT()
   const animeId = Number(id)
   const entry = getEntry(animeId)
 
-  const { data, isLoading, isError } = useQuery({
+  const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['anime', animeId],
-    queryFn: () => getAnimeById(animeId),
-    enabled: !!animeId,
+    queryFn: ({ signal }) => getAnimeById(animeId, signal),
+    enabled: Number.isSafeInteger(animeId) && animeId > 0,
   })
 
   const anime = data?.Media
-  const title = useAnimeTitle(anime ?? null)
+  const { title, description, foreign, translationError, retryTranslation } = useMedia(anime)
 
   const STATUS_OPTIONS: { value: WatchStatus; label: string; color: string }[] = [
-    { value: 'watching',   label: t.status.watching,   color: 'bg-blue-500' },
-    { value: 'planned',    label: t.status.planned,    color: 'bg-violet-500' },
-    { value: 'completed',  label: t.status.completed,  color: 'bg-emerald-500' },
-    { value: 'dropped',    label: t.status.dropped,    color: 'bg-red-500' },
+    { value: 'watching', label: t.status.watching, color: 'bg-blue-500' },
+    { value: 'planned', label: t.status.planned, color: 'bg-violet-500' },
+    { value: 'completed', label: t.status.completed, color: 'bg-emerald-500' },
+    { value: 'dropped', label: t.status.dropped, color: 'bg-red-500' },
     { value: 'rewatching', label: t.status.rewatching, color: 'bg-amber-500' },
   ]
 
@@ -47,7 +78,11 @@ export default function AnimeDetail() {
             <div className="w-48 h-72 rounded-2xl bg-white/5 animate-pulse flex-shrink-0" />
             <div className="flex-1 space-y-4">
               {Array.from({ length: 5 }).map((_, i) => (
-                <div key={i} className="h-4 bg-white/5 animate-pulse rounded" style={{ width: `${80 - i * 12}%` }} />
+                <div
+                  key={i}
+                  className="h-4 bg-white/5 animate-pulse rounded"
+                  style={{ width: `${80 - i * 12}%` }}
+                />
               ))}
             </div>
           </div>
@@ -56,49 +91,57 @@ export default function AnimeDetail() {
     )
   }
 
-  if (isError || !anime) {
+  if (error && !(error instanceof ApiError && error.status === 404))
+    return (
+      <div className="pt-24">
+        <Failure error={error} retry={refetch} />
+      </div>
+    )
+  if (!anime) {
     return (
       <div className="min-h-screen flex items-center justify-center">
         <div className="text-center">
           <p className="text-4xl mb-4">😔</p>
           <h2 className="text-xl font-bold text-white mb-2">{t.animeNotFound}</h2>
-          <Link to="/catalog" className="btn-primary mt-4">← {t.nav.catalog}</Link>
+          <Link to="/catalog" className="btn-primary mt-4">
+            ← {t.nav.catalog}
+          </Link>
         </div>
       </div>
     )
   }
 
-  const description = anime.description?.replace(/<[^>]+>/g, '') ?? ''
   const mainStudio = anime.studios.nodes.find((s) => s.isAnimationStudio) ?? anime.studios.nodes[0]
 
   const mediaStatusLabel = t.mediaStatus[anime.status as keyof typeof t.mediaStatus] ?? anime.status
   const formatLabel = t.format[anime.format as keyof typeof t.format] ?? anime.format
   const seasonLabel = anime.season
-    ? (t.season[anime.season as keyof typeof t.season] ?? anime.season) + (anime.seasonYear ? ` ${anime.seasonYear}` : '')
+    ? (t.season[anime.season as keyof typeof t.season] ?? anime.season) +
+      (anime.seasonYear ? ` ${anime.seasonYear}` : '')
     : undefined
 
   function getRelationLabel(relationType: string) {
-    return t.relation[relationType as keyof typeof t.relation] ?? relationType
+    return t.relation[relationType as keyof typeof t.relation] ?? t.relation.OTHER
   }
 
   return (
     <div className="min-h-screen">
       <div className="relative h-72 sm:h-96 overflow-hidden">
         {anime.bannerImage ? (
-          <img src={anime.bannerImage} alt="" className="w-full h-full object-cover" />
+          <img src={imageSrc(anime.bannerImage)} alt="" className="w-full h-full object-cover" />
         ) : (
           <div className="w-full h-full bg-gradient-to-br from-dark-700 to-dark-600" />
         )}
-        <div className="absolute inset-0 bg-gradient-to-t from-[#0f0f1a] via-[#0f0f1a]/40 to-transparent" />
+        <div className="absolute inset-0 bg-gradient-to-t from-[#0c0d12] via-[#0c0d12]/40 to-transparent" />
 
         <div className="absolute top-20 left-4 sm:left-8">
-          <Link
-            to={-1 as unknown as string}
+          <button
+            onClick={() => (window.history.state?.idx ? navigate(-1) : navigate('/catalog'))}
             className="flex items-center gap-1.5 text-sm text-white/60 hover:text-white transition-colors glass px-3 py-1.5 rounded-xl"
           >
             <ChevronLeft className="w-4 h-4" />
             {t.detail.back}
-          </Link>
+          </button>
         </div>
       </div>
 
@@ -106,13 +149,13 @@ export default function AnimeDetail() {
         <div className="flex flex-col sm:flex-row gap-6 -mt-32 sm:-mt-40 relative z-10 mb-8">
           <div className="flex-shrink-0">
             <img
-              src={anime.coverImage.large}
+              src={imageSrc(anime.coverImage.large)}
               alt={title}
-              className="w-40 sm:w-52 rounded-2xl shadow-2xl shadow-black/50 border-4 border-[#0f0f1a]"
+              className="w-40 sm:w-52 rounded-2xl shadow-2xl shadow-black/50 border-4 border-[#0c0d12]"
             />
           </div>
 
-          <div className="flex-1 pt-36 sm:pt-16 min-w-0">
+          <div className="flex-1 pt-0 sm:pt-16 min-w-0">
             <div className="flex items-start gap-3 flex-wrap mb-2">
               <ScoreBadge score={anime.averageScore} size="md" />
               <span className="text-xs px-2.5 py-1 rounded-full glass text-white/60">{mediaStatusLabel}</span>
@@ -122,9 +165,7 @@ export default function AnimeDetail() {
             </div>
 
             <h1 className="text-2xl sm:text-4xl font-black text-white leading-tight mb-1">{title}</h1>
-            {anime.title.native && (
-              <p className="text-white/40 text-sm mb-4">{anime.title.native}</p>
-            )}
+            {anime.title.native && <p className="text-white/40 text-sm mb-4">{anime.title.native}</p>}
 
             <div className="flex flex-wrap gap-4 text-sm text-white/50 mb-5">
               {anime.episodes && (
@@ -144,12 +185,12 @@ export default function AnimeDetail() {
               )}
               {anime.popularity > 0 && (
                 <span className="flex items-center gap-1.5">
-                  <Users className="w-4 h-4" /> {anime.popularity.toLocaleString()}
+                  <Users className="w-4 h-4" /> {anime.popularity.toLocaleString(t.lang)}
                 </span>
               )}
               {anime.favourites > 0 && (
                 <span className="flex items-center gap-1.5">
-                  <Heart className="w-4 h-4" /> {anime.favourites.toLocaleString()}
+                  <Heart className="w-4 h-4" /> {anime.favourites.toLocaleString(t.lang)}
                 </span>
               )}
             </div>
@@ -157,24 +198,25 @@ export default function AnimeDetail() {
             <div className="flex flex-wrap gap-2 mb-5">
               {anime.genres.map((g) => (
                 <Link
-                  key={g}
+                  key={t.genre(g)}
                   to={`/catalog?genre=${encodeURIComponent(g)}`}
                   className="text-xs px-3 py-1 rounded-full glass text-white/60 hover:text-accent hover:border-accent/30 transition-colors border border-white/10"
                 >
-                  {g}
+                  {t.genre(g)}
                 </Link>
               ))}
             </div>
 
             <div className="flex flex-wrap gap-3">
-              <div className="relative">
+              <div className="relative" ref={menu}>
                 <button
+                  aria-expanded={statusOpen}
                   onClick={() => setStatusOpen(!statusOpen)}
                   className={`btn-primary ${entry ? 'bg-emerald-600 hover:bg-emerald-700' : ''}`}
                 >
                   {entry ? <Check className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
                   {entry
-                    ? STATUS_OPTIONS.find((s) => s.value === entry.status)?.label ?? t.detail.inList
+                    ? (STATUS_OPTIONS.find((s) => s.value === entry.status)?.label ?? t.detail.inList)
                     : t.detail.addToList}
                 </button>
 
@@ -188,7 +230,12 @@ export default function AnimeDetail() {
                       <button
                         key={opt.value}
                         onClick={() => {
-                          entry ? updateEntry(animeId, { status: opt.value }) : addToList(animeId, opt.value)
+                          const status = opt.value
+                          if (!entry) addToList(animeId, status)
+                          updateEntry(animeId, {
+                            status,
+                            ...(status === 'completed' && anime.episodes ? { progress: anime.episodes } : {}),
+                          })
                           setStatusOpen(false)
                         }}
                         className={`flex items-center gap-3 w-full px-4 py-3 text-sm hover:bg-white/5 transition-colors text-left ${
@@ -197,12 +244,17 @@ export default function AnimeDetail() {
                       >
                         <span className={`w-2 h-2 rounded-full ${opt.color}`} />
                         {opt.label}
-                        {entry?.status === opt.value && <Check className="w-3.5 h-3.5 ml-auto text-emerald-400" />}
+                        {entry?.status === opt.value && (
+                          <Check className="w-3.5 h-3.5 ml-auto text-emerald-400" />
+                        )}
                       </button>
                     ))}
                     {entry && (
                       <button
-                        onClick={() => { removeFromList(animeId); setStatusOpen(false) }}
+                        onClick={() => {
+                          if (confirm(t.ui('remove'))) removeFromList(animeId)
+                          setStatusOpen(false)
+                        }}
                         className="flex items-center gap-3 w-full px-4 py-3 text-sm text-red-400 hover:bg-red-500/10 transition-colors border-t border-white/5"
                       >
                         {t.detail.removeFromList}
@@ -240,13 +292,23 @@ export default function AnimeDetail() {
 
         <div className="grid lg:grid-cols-3 gap-8 mb-12">
           <div className="lg:col-span-2 space-y-8">
+            {translationError && (
+              <button className="btn-ghost" onClick={() => retryTranslation()}>
+                {t.ui('missing')} · {t.ui('retry')}
+              </button>
+            )}
             {description && (
               <section>
                 <h2 className="text-lg font-bold text-white mb-3 flex items-center gap-2">
                   <BookOpen className="w-5 h-5 text-accent" />
-                  {t.detail.description}
+                  {t.detail.description} {foreign ? '· EN' : ''}
                 </h2>
-                <p className="text-white/60 leading-relaxed text-sm">{description}</p>
+                <p
+                  lang={foreign ? 'en' : t.lang}
+                  className="text-white/80 leading-relaxed whitespace-pre-line"
+                >
+                  {description}
+                </p>
               </section>
             )}
 
@@ -261,7 +323,7 @@ export default function AnimeDetail() {
                     <div key={node.id} className="text-center group">
                       <div className="aspect-square rounded-xl overflow-hidden mb-1.5 bg-white/5">
                         <img
-                          src={node.image.large}
+                          src={imageSrc(node.image.large)}
                           alt={node.name.full}
                           className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                           loading="lazy"
@@ -285,14 +347,14 @@ export default function AnimeDetail() {
                     <Link key={node.id} to={`/anime/${node.id}`} className="group">
                       <div className="aspect-[2/3] rounded-xl overflow-hidden bg-white/5 mb-1.5">
                         <img
-                          src={node.coverImage.large}
+                          src={imageSrc(node.coverImage.large)}
                           alt=""
                           className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                           loading="lazy"
                         />
                       </div>
                       <p className="text-xs font-medium text-white/80 truncate">
-                        {node.title.english ?? node.title.romaji}
+                        {<RelatedTitle anime={node} />}
                       </p>
                       <p className="text-xs text-accent">{getRelationLabel(relationType)}</p>
                     </Link>
@@ -307,20 +369,28 @@ export default function AnimeDetail() {
               <h3 className="font-bold text-white mb-4">{t.detail.info}</h3>
               <dl className="space-y-3">
                 {[
-                  { label: t.detail.infoStatus,   value: mediaStatusLabel },
-                  { label: t.detail.infoFormat,   value: formatLabel },
+                  { label: t.detail.infoStatus, value: mediaStatusLabel },
+                  { label: t.detail.infoFormat, value: formatLabel },
                   { label: t.detail.infoEpisodes, value: anime.episodes?.toString() },
-                  { label: t.detail.infoDuration, value: anime.duration ? t.detail.minutes(anime.duration) : undefined },
-                  { label: t.detail.infoStudio,   value: mainStudio?.name },
-                  { label: t.detail.infoSeason,   value: seasonLabel },
-                  { label: t.detail.infoSource,   value: anime.source ?? undefined },
-                  { label: t.detail.infoCountry,  value: anime.countryOfOrigin ?? undefined },
-                ].filter((item) => item.value).map(({ label, value }) => (
-                  <div key={label} className="flex justify-between gap-4">
-                    <dt className="text-xs text-white/40 flex-shrink-0">{label}</dt>
-                    <dd className="text-xs text-white/80 text-right">{value}</dd>
-                  </div>
-                ))}
+                  {
+                    label: t.detail.infoDuration,
+                    value: anime.duration ? t.detail.minutes(anime.duration) : undefined,
+                  },
+                  { label: t.detail.infoStudio, value: mainStudio?.name },
+                  { label: t.detail.infoSeason, value: seasonLabel },
+                  { label: t.detail.infoSource, value: anime.source ? t.term(anime.source) : undefined },
+                  {
+                    label: t.detail.infoCountry,
+                    value: anime.countryOfOrigin ? t.country(anime.countryOfOrigin) : undefined,
+                  },
+                ]
+                  .filter((item) => item.value)
+                  .map(({ label, value }) => (
+                    <div key={label} className="flex justify-between gap-4">
+                      <dt className="text-xs text-white/40 flex-shrink-0">{label}</dt>
+                      <dd className="text-xs text-white/80 text-right">{value}</dd>
+                    </div>
+                  ))}
               </dl>
             </div>
 
@@ -329,8 +399,12 @@ export default function AnimeDetail() {
                 <h3 className="font-bold text-white mb-3">{t.detail.tags}</h3>
                 <div className="flex flex-wrap gap-1.5">
                   {anime.tags.slice(0, 15).map((tag) => (
-                    <span key={tag.id} className="text-xs px-2 py-0.5 rounded-lg bg-white/5 text-white/50" title={`${tag.rank}%`}>
-                      {tag.name}
+                    <span
+                      key={tag.id}
+                      className="text-xs px-2 py-0.5 rounded-lg bg-white/5 text-white/50"
+                      title={`${tag.rank}%`}
+                    >
+                      {t.term(tag.name)}
                     </span>
                   ))}
                 </div>
@@ -342,11 +416,16 @@ export default function AnimeDetail() {
                 <h3 className="font-bold text-white mb-4">{t.detail.creators}</h3>
                 <div className="space-y-3">
                   {anime.staff.edges.slice(0, 6).map(({ node, role }) => (
-                    <div key={node.id} className="flex items-center gap-3">
-                      <img src={node.image.large} alt="" className="w-10 h-10 rounded-full object-cover bg-white/5" loading="lazy" />
+                    <div key={node.id + role} className="flex items-center gap-3">
+                      <img
+                        src={imageSrc(node.image.large)}
+                        alt=""
+                        className="w-10 h-10 rounded-full object-cover bg-white/5"
+                        loading="lazy"
+                      />
                       <div className="min-w-0">
                         <p className="text-xs font-medium text-white/80 truncate">{node.name.full}</p>
-                        <p className="text-xs text-white/40">{role}</p>
+                        <p className="text-xs text-white/40">{t.term(role)}</p>
                       </div>
                     </div>
                   ))}
@@ -361,7 +440,9 @@ export default function AnimeDetail() {
                   <div>
                     <div className="flex justify-between text-xs text-white/50 mb-1.5">
                       <span>{t.detail.progress}</span>
-                      <span>{entry.progress} / {anime.episodes ?? '?'}</span>
+                      <span>
+                        {entry.progress} / {anime.episodes ?? '?'}
+                      </span>
                     </div>
                     {anime.episodes && (
                       <div className="h-1.5 bg-white/10 rounded-full overflow-hidden">

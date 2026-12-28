@@ -17,7 +17,7 @@ export default {
           900: '#0a0a1a',
         },
         accent: {
-          DEFAULT: '#e94560',
+          DEFAULT: '#f34262',
           hover:   '#c73a52',
           light:   '#ff6b8a',
         },
@@ -28,7 +28,7 @@ export default {
         },
       },
       fontFamily: {
-        sans: ['Inter', 'system-ui', 'sans-serif'],
+        sans: ['Onest', 'system-ui', 'sans-serif'],
       },
       backgroundImage: {
         'gradient-radial': 'radial-gradient(var(--tw-gradient-stops))',

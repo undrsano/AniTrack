@@ -5,12 +5,21 @@ import { BrowserRouter } from 'react-router-dom'
 import App from './App'
 import './index.css'
 
+document.addEventListener(
+  'error',
+  (event) => {
+    const el = event.target
+    if (el instanceof HTMLImageElement && !el.src.endsWith('/poster.svg')) el.src = '/poster.svg'
+  },
+  true,
+)
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       staleTime: 1000 * 60 * 5,
       gcTime: 1000 * 60 * 10,
-      retry: 2,
+      retry: false,
+      networkMode: 'always',
       refetchOnWindowFocus: false,
     },
   },

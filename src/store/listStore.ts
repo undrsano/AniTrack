@@ -1,3 +1,4 @@
+import { collectionKey } from '@/lib/backup.mjs'
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import type { ListEntry, WatchStatus } from '@/types/anime'
@@ -24,9 +25,9 @@ export const useListStore = create<ListStore>()(
             [animeId]: {
               animeId,
               status,
-              progress: 0,
-              score: null,
-              addedAt: Date.now(),
+              progress: state.entries[animeId]?.progress ?? 0,
+              score: state.entries[animeId]?.score ?? null,
+              addedAt: state.entries[animeId]?.addedAt ?? Date.now(),
             },
           },
         }))
@@ -58,6 +59,6 @@ export const useListStore = create<ListStore>()(
 
       getAllIds: () => Object.keys(get().entries).map(Number),
     }),
-    { name: 'anime-list' },
+    { name: collectionKey },
   ),
 )

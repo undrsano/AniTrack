@@ -14,13 +14,22 @@ export function LanguageSwitcher() {
     function handler(e: MouseEvent) {
       if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false)
     }
+    const close = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false)
+    }
     document.addEventListener('mousedown', handler)
-    return () => document.removeEventListener('mousedown', handler)
+    document.addEventListener('keydown', close)
+    return () => {
+      document.removeEventListener('mousedown', handler)
+      document.removeEventListener('keydown', close)
+    }
   }, [])
 
   return (
     <div ref={ref} className="relative">
       <button
+        aria-label={current.label}
+        aria-expanded={open}
         onClick={() => setOpen(!open)}
         className="flex items-center gap-1.5 px-2.5 py-2 rounded-xl text-white/60 hover:text-white hover:bg-white/5 transition-all text-sm"
       >
@@ -41,7 +50,10 @@ export function LanguageSwitcher() {
             {LANGUAGES.map((l) => (
               <button
                 key={l.code}
-                onClick={() => { setLang(l.code); setOpen(false) }}
+                onClick={() => {
+                  setLang(l.code)
+                  setOpen(false)
+                }}
                 className={`flex items-center gap-3 w-full px-4 py-2.5 text-sm transition-colors text-left ${
                   l.code === lang
                     ? 'text-accent bg-accent/10'

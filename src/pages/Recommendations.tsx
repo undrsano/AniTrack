@@ -1,82 +1,76 @@
 import { Link } from 'react-router-dom'
 import { useInfiniteQuery } from '@tanstack/react-query'
-import { Sparkles, ArrowRight } from 'lucide-react'
-import { getRecommendations } from '@/lib/anilist'
+import { searchAnime } from '@/lib/anilist'
+import { favoriteGenres } from '@/lib/recommend.mjs'
 import { useListStore } from '@/store/listStore'
 import { AnimeCard } from '@/components/AnimeCard'
-import { SkeletonCard } from '@/components/ui/SkeletonCard'
-import { useIntersection } from '@/hooks/useIntersection'
+import { Failure } from '@/components/Feedback'
+import { useCollection } from '@/hooks/useCollection'
 import { useT } from '@/hooks/useT'
-import { useEffect } from 'react'
 
 export default function Recommendations() {
-  const ids = useListStore((s) => s.getAllIds())
-  const { ref, isIntersecting } = useIntersection({ threshold: 0.1 })
   const t = useT()
-
-  const { data, fetchNextPage, hasNextPage, isFetchingNextPage, isLoading } = useInfiniteQuery({
-    queryKey: ['recommendations', ids.slice(0, 10).join(',')],
-    queryFn: ({ pageParam }) => getRecommendations(ids, pageParam as number, 20),
+  const entries = useListStore((s) => s.entries)
+  const exclude = Object.keys(entries).map(Number)
+  const ids = exclude.filter((id) => entries[id].status !== 'dropped')
+  const collection = useCollection(ids)
+  const genres: string[] = favoriteGenres(collection.data ?? [], entries)
+  const q = useInfiniteQuery({
+    queryKey: ['recommendations', genres, exclude],
+    queryFn: ({ pageParam, signal }) =>
+      searchAnime({ genres, sort: 'SCORE_DESC' }, pageParam, 24, signal, undefined, exclude),
     initialPageParam: 1,
+    enabled: !!collection.data,
     getNextPageParam: (last) =>
       last.Page.pageInfo.hasNextPage ? last.Page.pageInfo.currentPage + 1 : undefined,
   })
-
-  useEffect(() => {
-    if (isIntersecting && hasNextPage && !isFetchingNextPage) fetchNextPage()
-  }, [isIntersecting, hasNextPage, isFetchingNextPage, fetchNextPage])
-
-  const animes = data?.pages.flatMap((p) => p.Page.media) ?? []
-
-  if (ids.length === 0) {
-    return (
-      <div className="min-h-screen pt-20 flex items-center justify-center">
-        <div className="text-center max-w-md px-4">
-          <div className="text-6xl mb-6">✨</div>
-          <h2 className="text-2xl font-black text-white mb-3">{t.recs.emptyTitle}</h2>
-          <p className="text-white/50 text-sm mb-8 leading-relaxed">{t.recs.emptyHint}</p>
-          <Link to="/catalog" className="btn-primary">
+  const items = Array.from(
+    new Map(q.data?.pages.flatMap((page) => page.Page.media.map((a) => [a.id, a] as const))).values(),
+  ).filter((a) => !entries[a.id])
+  return (
+    <div className="shell inner-page">
+      <h1>{t.recs.title}</h1>
+      {!ids.length ? (
+        <div className="empty">
+          <p>{t.recs.emptyHint}</p>
+          <Link className="btn-primary" to="/catalog">
             {t.recs.toCatalog}
-            <ArrowRight className="w-4 h-4" />
           </Link>
         </div>
-      </div>
-    )
-  }
-
-  return (
-    <div className="min-h-screen pt-20">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        <div className="mb-8">
-          <div className="flex items-center gap-2.5 mb-1">
-            <Sparkles className="w-6 h-6 text-accent" />
-            <h1 className="text-3xl font-black text-white">{t.recs.title}</h1>
-          </div>
-          <p className="text-white/40 text-sm">{t.recs.based(ids.length)}</p>
-        </div>
-
-        {isLoading ? (
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
-            {Array.from({ length: 20 }).map((_, i) => <SkeletonCard key={i} />)}
-          </div>
-        ) : (
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
-            {animes.map((anime, i) => (
-              <AnimeCard key={`${anime.id}-${i}`} anime={anime} index={i % 20} />
-            ))}
-          </div>
-        )}
-
-        <div ref={ref} className="flex justify-center mt-8 py-4">
-          {isFetchingNextPage && (
-            <div className="flex gap-1.5">
-              {[0, 1, 2].map((i) => (
-                <div key={i} className="w-2 h-2 rounded-full bg-accent animate-bounce" style={{ animationDelay: `${i * 0.15}s` }} />
+      ) : (
+        <>
+          <p>{t.recs.based(ids.length)}</p>
+          {genres.length > 0 && (
+            <div className="tabs">
+              {genres.map((g) => (
+                <Link className="btn-ghost" key={g} to={'/catalog?genre=' + encodeURIComponent(g)}>
+                  {t.genre(g)}
+                </Link>
               ))}
             </div>
           )}
-        </div>
-      </div>
+          {collection.error && <Failure error={collection.error} retry={collection.refetch} />}
+          {(collection.isLoading || q.isLoading) && <p>{t.ui('loading')}</p>}
+          <div className="posters">
+            {items.map((a) => (
+              <AnimeCard key={a.id} anime={a} />
+            ))}
+          </div>
+          {q.error ? (
+            <Failure error={q.error} retry={items.length ? q.fetchNextPage : q.refetch} />
+          ) : q.hasNextPage ? (
+            <button
+              disabled={q.isFetchingNextPage}
+              className="btn-ghost mt-8"
+              onClick={() => q.fetchNextPage()}
+            >
+              {t.ui(q.isFetchingNextPage ? 'loading' : 'load')}
+            </button>
+          ) : (
+            q.data && !items.length && <p>{t.catalog.noResults}</p>
+          )}
+        </>
+      )}
     </div>
   )
 }

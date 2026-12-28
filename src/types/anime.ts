@@ -47,12 +47,14 @@ export interface AnimeStaff {
 }
 
 export interface AnimeRelation {
+  idMal: number | null
+  type: string
+  isAdult: boolean
   id: number
   title: AnimeTitle
   coverImage: AnimeCoverImage
   format: string
   status: string
-  relationType: string
 }
 
 export interface Anime {
@@ -63,19 +65,20 @@ export interface Anime {
   bannerImage: string | null
   description: string | null
   genres: string[]
-  tags: AnimeTag[]
   averageScore: number | null
-  meanScore: number | null
-  popularity: number
-  favourites: number
   episodes: number | null
   duration: number | null
   status: string
   format: string
   season: string | null
   seasonYear: number | null
-  startDate: { year: number | null; month: number | null; day: number | null }
-  endDate: { year: number | null; month: number | null; day: number | null }
+  nextAiringEpisode: { episode: number; airingAt: number } | null
+}
+
+export interface AnimeDetails extends Anime {
+  tags: AnimeTag[]
+  popularity: number
+  favourites: number
   studios: { nodes: AnimeStudio[] }
   characters: { edges: AnimeCharacter[] }
   staff: { edges: AnimeStaff[] }
@@ -83,8 +86,6 @@ export interface Anime {
   trailer: { id: string; site: string } | null
   source: string | null
   countryOfOrigin: string | null
-  isAdult: boolean
-  nextAiringEpisode: { episode: number; airingAt: number } | null
 }
 
 export interface PageInfo {

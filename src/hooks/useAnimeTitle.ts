@@ -1,62 +1,51 @@
 import { useQuery } from '@tanstack/react-query'
 import { useLanguageStore } from '@/store/languageStore'
-import { getRussianTitles } from '@/lib/shikimori'
+import { translate } from '@/lib/shikimori'
 import type { Anime } from '@/types/anime'
 
-export function resolveTitle(
-  anime: Pick<Anime, 'title' | 'idMal'>,
-  lang: string,
-  ruTitle?: string,
-): string {
-  switch (lang) {
-    case 'ja':
-      return anime.title.native || anime.title.romaji
-    case 'en':
-    case 'de':
-    case 'fr':
-    case 'es':
-      return anime.title.english || anime.title.romaji
-    case 'ru':
-    case 'uk':
-      return ruTitle || anime.title.english || anime.title.romaji
-    default:
-      return anime.title.english || anime.title.romaji
+type Named = Pick<Anime, 'idMal' | 'title'>
+
+export function plainText(text?: string | null) {
+  return (text ?? '')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<[^>]+>/g, '')
+    .replace(/\[spoiler[^\]]*\][\s\S]*?\[\/spoiler\]/gi, '…')
+    .replace(/\[\[([^\]]+)\]\]/g, '$1')
+    .replace(/\[\/?[a-z_]+(?:=[^\]]+)?\]/gi, '')
+    .replace(/&amp;/g, '&')
+    .replace(/&quot;/g, '"')
+    .replace(/&#0?39;/g, "'")
+    .replace(/&nbsp;/g, ' ')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+}
+export function useMedia(anime?: Named & { description?: string | null }) {
+  const lang = useLanguageStore((s) => s.lang)
+  const mal = anime?.idMal
+  const ru = useQuery({
+    queryKey: ['russian', mal],
+    queryFn: () => translate(mal!),
+    enabled: lang === 'ru' && !!mal,
+    staleTime: 3600000,
+    gcTime: 3600000,
+    retry: false,
+  })
+  const local = lang === 'ru' ? ru.data : null
+  const title = anime?.title
+  return {
+    title:
+      local?.russian ||
+      (lang === 'ja' && title?.native) ||
+      title?.english ||
+      title?.romaji ||
+      title?.native ||
+      '—',
+    description: plainText(local?.description || anime?.description),
+    translationError: lang === 'ru' && ru.isError,
+    retryTranslation: ru.refetch,
+    foreign: !!anime?.description && !local?.description && lang !== 'en',
   }
 }
-
-export function useAnimeTitles(animes: Pick<Anime, 'title' | 'idMal'>[]) {
-  const lang = useLanguageStore((s) => s.lang)
-  const needRu = lang === 'ru' || lang === 'uk'
-
-  const malIds = needRu ? animes.map((a) => a.idMal) : []
-
-  const { data: ruMap } = useQuery({
-    queryKey: ['shikimori-titles', malIds.filter(Boolean).sort().join(',')],
-    queryFn: () => getRussianTitles(malIds),
-    enabled: needRu && malIds.some(Boolean),
-    staleTime: 1000 * 60 * 60,
-    gcTime: 1000 * 60 * 60 * 24,
-  })
-
-  return (anime: Pick<Anime, 'title' | 'idMal'>): string => {
-    const ruTitle = anime.idMal ? ruMap?.get(anime.idMal) : undefined
-    return resolveTitle(anime, lang, ruTitle)
-  }
-}
-
-export function useAnimeTitle(anime: Pick<Anime, 'title' | 'idMal'> | null | undefined): string {
-  const lang = useLanguageStore((s) => s.lang)
-  const needRu = lang === 'ru' || lang === 'uk'
-
-  const { data: ruMap } = useQuery({
-    queryKey: ['shikimori-titles', anime?.idMal ? String(anime.idMal) : ''],
-    queryFn: () => getRussianTitles([anime?.idMal ?? null]),
-    enabled: needRu && !!anime?.idMal,
-    staleTime: 1000 * 60 * 60,
-    gcTime: 1000 * 60 * 60 * 24,
-  })
-
-  if (!anime) return ''
-  const ruTitle = anime.idMal ? ruMap?.get(anime.idMal) : undefined
-  return resolveTitle(anime, lang, ruTitle)
+export function useAnimeTitle(anime?: Named | null) {
+  return useMedia(anime ?? undefined).title
 }
